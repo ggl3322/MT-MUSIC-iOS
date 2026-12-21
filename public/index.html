@@ -62,6 +62,9 @@ body.sheet-open #app{transform:scale(.935);border-radius:42px;background:rgba(10
 .hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:0}
 .coverBox{position:relative;width:min(292px,78vw);aspect-ratio:1;border-radius:22px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.25);background:linear-gradient(145deg,rgba(255,255,255,.28),rgba(255,255,255,.08));cursor:pointer;flex:none;transition:transform .5s var(--spring);touch-action:pan-y;-webkit-user-select:none;user-select:none}
 .coverBox:active{transform:scale(.975)}
+.coverBox.swiping{transition:none}
+/* 滑动跟手预览：被带出的前后封面，藏在当前封面后面，松手后由三格滑轨动画接手 */
+#coverPeek{position:fixed;margin:0;border-radius:22px;object-fit:cover;pointer-events:none;opacity:0;background:linear-gradient(145deg,rgba(255,255,255,.26),rgba(255,255,255,.08));box-shadow:0 24px 58px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.24);will-change:transform,opacity}
 .coverBox img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:scale(1.035);transition:opacity .55s var(--ease),transform .8s var(--ease)}
 .coverBox img.on{opacity:1;transform:scale(1)}
 /* 切歌动画：三格缩放滑轨（前台所有切歌生效；不动 .coverBox 本体，用临时舞台演完再落位） */
@@ -85,8 +88,11 @@ body.sheet-open #app{transform:scale(.935);border-radius:42px;background:rgba(10
 .mini span{display:block;margin-top:3px;font-size:13.5px;color:var(--label2)}
 #lyrics{margin-top:26px;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:17px;padding:12px 0 40px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #lyrics::-webkit-scrollbar{display:none}
-#lyrics p{font-size:17px;line-height:1.5;color:rgba(255,255,255,.46);font-weight:500;transition:color .3s var(--ease),transform .42s var(--spring-soft);transform-origin:left center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
-#lyrics p.on{color:var(--label);font-weight:700;transform:scale(1.14)}
+#lyrics p{font-size:17px;line-height:1.5;color:#fff;opacity:.33;transform:scale(.925);font-weight:500;transition:color .3s var(--ease),opacity .55s var(--ease),transform .64s var(--spring-soft);transform-origin:left center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;will-change:transform,opacity}
+#lyrics p.on{color:var(--label);font-weight:700}
+/* 当前句逐字点亮：每个字独立透明度，唱到哪亮到哪 */
+#lyrics p .lc{opacity:.26;transition:opacity .2s linear}
+#lyrics p .lc.lit{opacity:1}
 #lyrics p.seek{animation:lyrSeek .5s var(--ease)}
 @keyframes lyrSeek{0%{filter:brightness(1.7)}100%{filter:brightness(1)}}
 .progress{flex:none;margin-top:18px}
@@ -107,6 +113,14 @@ body.sheet-open #app{transform:scale(.935);border-radius:42px;background:rgba(10
 #playBtn{touch-action:none;position:relative;z-index:2}
 #dockMode{position:absolute;right:50px;top:50%;width:26px;height:26px;display:grid;place-items:center;transform:translate(50%,-50%) scale(.7);font-size:21px;line-height:1;color:#fff;opacity:0;pointer-events:none;z-index:1;will-change:transform,opacity}
 #dockMode svg{width:21px;height:21px;display:block;filter:drop-shadow(0 2px 8px rgba(0,0,0,.28))}
+/* 长按拖动播放键：像被拎起的玻璃——抬升阴影、周围一圈柔光，两侧目标图标从中心展开 */
+#playBtn.lifting{box-shadow:0 18px 38px rgba(0,0,0,.46),0 4px 12px rgba(0,0,0,.3);transition:transform 0s linear,background .2s,box-shadow .24s ease}
+#dockHeart::before,#dockMode::before{content:'';position:absolute;inset:-8px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.30),rgba(255,255,255,0) 70%);opacity:0;transform:scale(.45);transition:opacity .22s var(--ease),transform .36s var(--spring)}
+#dockHeart.armed::before,#dockMode.armed::before{opacity:1;transform:scale(1)}
+@keyframes targetPop{0%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.42)}}
+@keyframes targetPopR{0%{opacity:1;transform:translate(50%,-50%) scale(1.06)}100%{opacity:0;transform:translate(50%,-50%) scale(1.42)}}
+#dockHeart.pop{animation:targetPop .34s var(--ease) forwards}
+#dockMode.pop{animation:targetPopR .34s var(--ease) forwards}
 .btn{width:48px;height:48px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center;cursor:pointer;
   transition:transform .42s var(--spring),background .2s}
 .btn:active{transform:scale(.92);background:rgba(255,255,255,.24)}
@@ -455,9 +469,9 @@ html.ios .dock::after,html.ios .tabs::after,html.ios .iconbtn::after,html.ios .s
       <div class="mrow" id="aboutRow"><div class="t"><b>关于</b><span>MT Music · By：hlll</span></div><div class="arr">›</div></div>
       <div id="aboutBox" style="display:none">
         MT Music<br>作者：hlll<br>自研音乐播放器，玻璃封面页，点封面看歌词。<br>
-        仓库：github.com/ggl3322/MT-MUSIC<br>版本：0.2.0
+        仓库：github.com/ggl3322/MT-MUSIC<br>版本：0.2.5
       </div>
-      <div class="mrow" id="updateRow"><div class="t"><b>检查更新</b><span id="updateState">当前版本 0.2.0</span></div><div class="arr">›</div></div>
+      <div class="mrow" id="updateRow"><div class="t"><b>检查更新</b><span id="updateState">当前版本 0.2.5</span></div><div class="arr">›</div></div>
       <div class="mrow" id="loginRow"><div class="t"><b id="loginBtnText">扫码登录</b><span>用网易云 App 扫一扫，同步我喜欢的音乐和歌单</span></div><div class="arr">›</div></div>
     </div>
     <div id="qrBox" style="display:none;text-align:center;margin-top:28px">
@@ -614,6 +628,8 @@ function showPage(name){
     ],{duration:560, easing:'cubic-bezier(.32,1.08,.32,1)'});
   }
   if((name === 'home' || name === 'mine') && from !== name) haptic(6);
+  // 歌词页所在首页切走时停掉逐字点亮循环；切回首页且歌词页开着则继续
+  if(name === 'home') startLyricLoop(); else stopLyricLoop();
 }
 function goTab(name){
   showPage(name);
@@ -701,7 +717,7 @@ async function keepAlive(){
   }
 }
 keepAlive();
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.5';
 // 应用内更新检查：各端只看各端新仓库（旧统一仓库 MT-MUSIC 与旧 v* 标签不再使用）
 const UPDATE_REPOS = { android: 'ggl3322/MT-MUSIC-Android', ios: 'ggl3322/MT-MUSIC-iOS', windows: 'ggl3322/MT-MUSIC-Windows' };
 // 下载线路：国内加速优先；GitHub 原站放最后。下载交给系统浏览器，App 内不再跳 GitHub 错误页
@@ -942,7 +958,7 @@ $('searchBtn').onclick = () => { showPage('search'); loadHot(); setTimeout(()=>$
 $('searchCancel').onclick = () => showPage('home');
 $('listBack').onclick = () => showPage('mine');
 
-// 背景 = 当前封面 800px 图源 + CSS 居中模糊（0.2.0 真机认可；不用 canvas filter，iOS WebKit 不支持）
+// 背景 = 当前封面 800px 图源 + CSS 居中模糊（0.2.5 真机认可；不用 canvas filter，iOS WebKit 不支持）
 // 两层叠放：#bg 永远放已落位的当前背景，#bg2 只做交叉淡入（新图淡入并轻微放大落位）
 const bgEl = $('bg'), bgEl2 = $('bg2');
 let bgSeq = 0, lastBgCover = '', bgAnim = null;
@@ -1026,14 +1042,20 @@ function setCover(cover, size){
 // 切歌动画落位后直接摆好封面（不再走淡入），并让随后 setSongUI 里的 setCover 同 URL 时直接跳过
 function setCoverInstant(cover, size){
   const url = imgUrl(cover ? String(cover) : '', size);
-  const a = $('coverImgA'), b = $('coverImgB');
+  const box = $('coverBox'), a = $('coverImgA'), b = $('coverImgB');
   coverSeq++;
   lastCoverUrl = url;
   const prevOn = coverFront ? a : b, nextLayer = coverFront ? b : a;
+  // 瞬时落位：临时关掉两层 opacity/transform 过渡，否则旧图层的 .on 被移除会触发 0.55s 淡出，衔接的一瞬间又闪出上一首封面
+  prevOn.style.transition = 'none';
+  nextLayer.style.transition = 'none';
   prevOn.classList.remove('on');
   nextLayer.classList.remove('on');
   if(url){ nextLayer.src = url; nextLayer.classList.add('on'); } else nextLayer.removeAttribute('src');
   coverFront = 1 - coverFront;
+  void box.offsetWidth; // 先把切换后的样式提交，再恢复过渡，后续 setCover 淡入淡出照旧
+  prevOn.style.transition = '';
+  nextLayer.style.transition = '';
 }
 function replaySwap(el){
   if(!el) return;
@@ -1205,6 +1227,7 @@ function step(delta, opts){
   if(o.animate !== false && SWITCH && SWITCH.go(delta, o)) return;
   stepNow(delta);
 }
+let coverDragCancel = null, cancelPlayDrag = null;
 // ===== 切歌动画：三格缩放滑轨（前台所有切歌生效；后台不建舞台省内存，走淡出淡入） =====
 // 当前封面 1x -> 0.5x，前后两首从两侧浮现；整排沿切换方向平移，目标歌到正中，外侧再接一首补位；
 // 目标歌 0.5x -> 1x 落位后才切标题/进度并开始播放。下一首向右切、上一首镜像向左切。
@@ -1249,7 +1272,7 @@ var SWITCH = (() => {
   }
 
   function render(a, t){
-    const D = a.D, tiles = a.tiles, W = a.W, d = a.dir;
+    const D = a.D, tiles = a.tiles, W = a.W, d = a.dir, drag = a.drag;
     const pS = eShrink(cl(t / T.shrink));
     const tN = cl((t - T.nbr0) / T.nbr), pN = eNbr(tN);
     const oN = cl(tN * 1.35);
@@ -1258,19 +1281,29 @@ var SWITCH = (() => {
     const pSl = eSlide(cl((t - T.slide0) / T.slide));
     const sh = D * pSl;                       // 沿切换方向的位移量
     const pG = eGrow(cl((t - T.grow0) / T.grow));
+    const kD = 1 - pS;                        // 跟手拖动状态在收缩阶段平滑并入标准关键帧
 
     // 当前封面：缩到 0.5x，随后随滑轨向反方向退出、放大阶段淡出
-    let cx, cs, co;
-    if(t < T.shrink){ cx = 0; cs = 1 + (S - 1) * pS; co = 1; }
+    let cx, cs, co, crot = 0;
+    if(t < T.shrink){
+      if(drag){ cx = drag.curX * kD; cs = drag.curS + (S - drag.curS) * pS; crot = drag.rot * kD; }
+      else { cx = 0; cs = 1 + (S - 1) * pS; }
+      co = 1;
+    }
     else if(t < T.grow0){ cx = -d * sh; cs = S - 0.03 * pSl; co = 1; }
     else { const po = eFade(cl((t - T.grow0) / 160)); cx = d * (-D - 26 * po); cs = 0.47 - 0.03 * po; co = 1 - po; }
     tiles.cur.style.zIndex = t < T.grow0 ? 3 : 1;
-    tiles.cur.style.transform = `translateX(${cx.toFixed(2)}px) scale(${cs.toFixed(4)})`;
+    tiles.cur.style.transform = `translateX(${cx.toFixed(2)}px) scale(${cs.toFixed(4)})` + (crot ? ` rotate(${crot.toFixed(2)}deg)` : '');
     tiles.cur.style.opacity = co.toFixed(3);
 
     // 目标歌：从切换方向一侧浮现，滑到正中后从 0.5x 放大到 1x
     let tx, ts, to;
-    if(t < T.grow0){ tx = d * (off - sh); ts = sN + 0.04 * pSl; to = oN; }
+    if(t < T.shrink && drag){
+      tx = d * (off - sh) + drag.tgtDx * kD;
+      ts = sN + 0.04 * pSl + drag.tgtDs * kD;
+      to = Math.min(1, oN + drag.tgtO * kD);
+    }
+    else if(t < T.grow0){ tx = d * (off - sh); ts = sN + 0.04 * pSl; to = oN; }
     else { tx = 0; ts = 0.54 + (1 - 0.54) * pG; to = 1; }
     tiles.target.style.transform = `translateX(${tx.toFixed(2)}px) scale(${ts.toFixed(4)})`;
     tiles.target.style.opacity = to.toFixed(3);
@@ -1315,8 +1348,18 @@ var SWITCH = (() => {
   }
 
   function start(info){
+    // 切歌动画开始时，若封面滑动或播放键拖拽还没松手，先静默收掉，避免两套手势叠在一起
+    if(typeof coverDragCancel === 'function') coverDragCancel(true);
+    if(typeof cancelPlayDrag === 'function') cancelPlayDrag(true);
     const coverBox = $('coverBox');
+    // 按“未拖动”的原始布局测量封面位：跟手拖动遗留的 transform / transition 会让 getBoundingClientRect
+    // 返回手指位置的位移缩放，舞台就会整体带偏（落位后再跳回原位）
+    const saveTf = coverBox.style.transform, saveTr = coverBox.style.transition;
+    coverBox.style.transition = 'none';
+    coverBox.style.transform = 'none';
     const cr = coverBox.getBoundingClientRect();
+    coverBox.style.transform = saveTf;
+    coverBox.style.transition = saveTr;
     let W, cx, cy;
     if(cr.width > 0 && cr.height > 0){
       W = cr.width; cx = cr.left + cr.width / 2; cy = cr.top + cr.height / 2;
@@ -1342,7 +1385,7 @@ var SWITCH = (() => {
     coverBox.style.visibility = 'hidden';
     // 背景跟着动画节奏：目标歌的色调在滑轨移动时淡入
     setBg(queue[info.targetIdx].cover, { delay: T.bg0, dur: T.bg });
-    const a = { stage, tiles, coverBox, W, D, dir: info.delta < 0 ? -1 : 1, info, start: performance.now(), raf: 0 };
+    const a = { stage, tiles, coverBox, W, D, dir: info.delta < 0 ? -1 : 1, info, drag: info.drag || null, start: performance.now(), raf: 0 };
     anim = a;
     a.raf = requestAnimationFrame(function tick(now){
       if(anim !== a) return;
@@ -1362,14 +1405,16 @@ var SWITCH = (() => {
     if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
     const len = queue.length, curIdx = qIndex;
     if(len < 2) return false;
-    const targetIdx = pickNextIndex(delta, curIdx);
+    // 跟手滑动预览已选好目标（随机模式也保持预览与落点一致）
+    const picked = opts && opts.targetIdx != null ? opts.targetIdx : -1;
+    const targetIdx = picked >= 0 && picked < len ? picked : pickNextIndex(delta, curIdx);
     if(targetIdx === curIdx) return false;
     if(opts && opts.haptic) haptic(6);
     audio.pause();
     const oppIdx = (curIdx - delta + len) % len;
     const outerIdx = (targetIdx + delta + len) % len;
     start({
-      curIdx, delta, targetIdx, oppIdx, outerIdx,
+      curIdx, delta, targetIdx, oppIdx, outerIdx, drag: opts && opts.drag || null,
       done(){
         qIndex = targetIdx;
         if(playMode === 'heart' && delta > 0 && qIndex >= queue.length - 3) refillHeart();
@@ -1423,7 +1468,7 @@ async function refillHeart(){
 }
 $('nextBtn').onclick = () => step(1, { haptic:true });
 $('prevBtn').onclick = () => step(-1, { haptic:true });
-let suppressPlayClick = false;
+let playClickBlockUntil = 0; // 拖动播放键后吞掉紧随其后的 click；用时间戳自动过期，取消拖拽也不会残留吞掉下一次轻点
 function pulsePlay(){
   const btn = $('playBtn');
   btn.classList.remove('pulse');
@@ -1433,7 +1478,7 @@ function pulsePlay(){
   pulsePlay._t = setTimeout(() => btn.classList.remove('pulse'), 460);
 }
 $('playBtn').onclick = () => {
-  if(suppressPlayClick){ suppressPlayClick = false; return; }
+  if(performance.now() < playClickBlockUntil){ playClickBlockUntil = 0; return; }
   if(SWITCH && SWITCH.running && SWITCH.running()) return; // 切歌动画进行中不操作旧歌
   haptic(6);
   pulsePlay();
@@ -1441,54 +1486,95 @@ $('playBtn').onclick = () => {
   audio.paused ? audio.play() : audio.pause();
 };
 // 按住播放键右滑到下一首重合 = 添加我喜欢；左滑到上一首重合 = 切换播放模式
+// 拖动时播放键像被拎起的玻璃：越拖越抬升（放大+朝拖动方向轻倾+阴影加深），两侧目标图标从中心展开，
+// 重合时目标图标亮起柔光并震动，松手回弹；和切歌动画互斥（动画中不响应，动画开始会自动收掉拖拽）。
 (() => {
   const btn = $('playBtn'), heart = $('dockHeart'), modeEl = $('dockMode');
   const nextSvg = $('nextBtn').querySelector('svg'), prevSvg = $('prevBtn').querySelector('svg');
-  let startX = 0, dragging = false, targetR = 1, targetL = 1, overlapped = 0, dx = 0, raf = 0;
+  let startX = 0, dragging = false, targetR = 1, targetL = 1, overlapped = 0, dx = 0, raf = 0, dragPid = null;
+
+  const fadeTargets = popEl => {
+    for(const el of [heart, modeEl]){
+      el.classList.remove('armed');
+      if(el === popEl){
+        el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+        el.style.transition = ''; el.style.opacity = ''; el.style.transform = '';
+        setTimeout(() => { if(dragging) return; el.classList.remove('pop'); el.style.opacity = '0'; }, 350);
+      } else {
+        el.style.transition = 'opacity .28s var(--ease), transform .4s var(--spring)';
+        el.style.opacity = '0'; el.style.transform = '';
+        setTimeout(() => { if(!dragging){ el.style.transition = ''; el.style.transform = ''; } }, 430);
+      }
+    }
+    for(const svg of [prevSvg, nextSvg]){
+      svg.style.transition = 'opacity .3s var(--ease)'; svg.style.opacity = 1;
+      setTimeout(() => { svg.style.transition = ''; }, 320);
+    }
+  };
+  const resetVisual = () => {
+    if(raf){ cancelAnimationFrame(raf); raf = 0; }
+    btn.classList.remove('lifting');
+    btn.style.transition = 'transform .5s var(--spring)';
+    btn.style.transform = '';
+    setTimeout(() => { if(!dragging) btn.style.transition = ''; }, 520);
+  };
+
   const apply = () => {
     raf = 0;
     if(!dragging) return;
     const x = Math.max(-targetL, Math.min(targetR, dx));
     const pR = x > 0 ? x / targetR : 0, pL = x < 0 ? -x / targetL : 0;
     const p = Math.max(pR, pL);
-    btn.style.transform = `translateX(${x}px) scale(${1 + p * 0.08})`;
-    heart.style.opacity = pR;
-    heart.style.transform = `translate(-50%,-50%) scale(${0.7 + pR * 0.45})`;
-    prevSvg.style.opacity = 1 - Math.min(1, pR * 2.4);
-    modeEl.style.opacity = pL;
-    modeEl.style.transform = `translate(50%,-50%) scale(${0.7 + pL * 0.45})`;
-    nextSvg.style.opacity = 1 - Math.min(1, pL * 2.4);
+    const lift = Math.min(1, Math.abs(x) / 22);                       // 22px 内完成“被拎起”
+    const tilt = (x / Math.max(1, x >= 0 ? targetR : targetL)) * 4.2 * lift;
+    btn.classList.toggle('lifting', lift > 0.03);
+    btn.style.transform = `translate3d(${x}px,0,0) rotate(${tilt.toFixed(2)}deg) scale(${(1 + lift * 0.045 + p * 0.06).toFixed(4)})`;
+    // 右侧：心形从中心展开，重合时额外胀一下并亮起柔光
+    const ho = Math.min(1, pR * 1.55);
+    heart.style.opacity = ho.toFixed(3);
+    heart.style.transform = `translate(-50%,-50%) scale(${(0.5 + pR * 0.6 + (pR >= 1 ? 0.09 : 0)).toFixed(3)})`;
+    heart.classList.toggle('armed', pR >= 1);
+    prevSvg.style.opacity = 1 - Math.min(1, pR * 2.2);
+    // 左侧：模式图标从中心展开
+    const mo = Math.min(1, pL * 1.55);
+    modeEl.style.opacity = mo.toFixed(3);
+    modeEl.style.transform = `translate(50%,-50%) scale(${(0.5 + pL * 0.6 + (pL >= 1 ? 0.09 : 0)).toFixed(3)})`;
+    modeEl.classList.toggle('armed', pL >= 1);
+    nextSvg.style.opacity = 1 - Math.min(1, pL * 2.2);
     const now = pR >= 1 ? 1 : (pL >= 1 ? -1 : 0);
     if(now !== 0 && overlapped !== now) navigator.vibrate?.(30);
     overlapped = now;
   };
   btn.addEventListener('pointerdown', e => {
+    if(dragging) return;
+    // 只认主指针/鼠标左键：右键或第二根手指不进入拖动（否则右键拖动会误切模式/加喜欢）
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    if(e.pointerType === 'touch' && e.isPrimary === false) return;
     if(SWITCH && SWITCH.running && SWITCH.running()) return; // 切歌动画中不改模式/不操作旧歌
     const pr = btn.getBoundingClientRect(), nr = $('nextBtn').getBoundingClientRect(), pv = $('prevBtn').getBoundingClientRect();
     targetR = Math.max(1, (nr.left + nr.width / 2) - (pr.left + pr.width / 2));
     targetL = Math.max(1, (pr.left + pr.width / 2) - (pv.left + pv.width / 2));
-    startX = e.clientX; dx = 0; dragging = true; overlapped = 0;
+    startX = e.clientX; dx = 0; dragging = true; overlapped = 0; dragPid = e.pointerId;
     modeEl.innerHTML = nextMode().html || esc(nextMode().icon);
+    for(const el of [heart, modeEl]){ el.style.transition = 'none'; el.classList.remove('armed', 'pop'); }
+    for(const svg of [prevSvg, nextSvg]) svg.style.transition = 'none';
     try { btn.setPointerCapture?.(e.pointerId); } catch {}
     btn.style.transition = 'none';
   });
   btn.addEventListener('pointermove', e => {
-    if(!dragging) return;
+    if(!dragging || e.pointerId !== dragPid) return; // 只跟踪开始拖动的那根手指/指针
     dx = e.clientX - startX;
-    if(Math.abs(dx) > 6) suppressPlayClick = true;
+    if(Math.abs(dx) > 6) playClickBlockUntil = performance.now() + 500;
     if(!raf) raf = requestAnimationFrame(apply);
   });
-  const end = async () => {
-    if(!dragging) return;
-    dragging = false;
-    if(raf){ cancelAnimationFrame(raf); raf = 0; }
+  const end = async (e) => {
+    if(!dragging || (e && e.pointerId !== dragPid)) return;
+    dragging = false; dragPid = null;
     const ex = Math.max(-targetL, Math.min(targetR, dx));
     overlapped = ex / targetR >= 1 ? 1 : (-ex / targetL >= 1 ? -1 : 0);
     const action = overlapped; overlapped = 0;
-    btn.style.transition = 'transform .45s cubic-bezier(.34,1.56,.64,1)';
-    btn.style.transform = '';
-    for(const el of [heart, modeEl]){ el.style.transition = 'opacity .3s'; el.style.opacity = 0; setTimeout(()=>{ el.style.transition=''; }, 320); }
-    for(const svg of [prevSvg, nextSvg]){ svg.style.transition = 'opacity .3s'; svg.style.opacity = 1; setTimeout(()=>{ svg.style.transition=''; }, 320); }
+    resetVisual();
+    fadeTargets(action === 1 ? heart : action === -1 ? modeEl : null);
     if(action === -1){ cycleMode(); return; }
     if(action === 1 && current){
       const data = await loadPlaylists();
@@ -1500,11 +1586,19 @@ $('playBtn').onclick = () => {
     }
   };
   btn.addEventListener('pointerup', end);
-  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('pointercancel', e => { if(dragging && e.pointerId === dragPid && cancelPlayDrag) cancelPlayDrag(false); }); // 被系统打断：静默收掉，不触发加喜欢/切模式
+  // 切歌动画 / 切后台时静默收掉正在拖的拇指，不执行加喜欢或切模式
+  cancelPlayDrag = (keepClickBlock) => {
+    if(!dragging) return;
+    dragging = false; dragPid = null; dx = 0; overlapped = 0;
+    playClickBlockUntil = keepClickBlock ? performance.now() + 500 : 0;
+    resetVisual();
+    fadeTargets(null);
+  };
 })();
-audio.onplay = () => { $('playBtn').classList.remove('loading'); $('playBtn').classList.add('playing'); try { if(navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; } catch {} };
-audio.onpause = () => { $('playBtn').classList.remove('playing'); try { if(navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; } catch {} };
-audio.onended = () => { $('playBtn').classList.remove('playing'); step(1); };
+audio.onplay = () => { $('playBtn').classList.remove('loading'); $('playBtn').classList.add('playing'); try { if(navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; } catch {} startLyricLoop(); };
+audio.onpause = () => { $('playBtn').classList.remove('playing'); try { if(navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; } catch {} stopLyricLoop(); };
+audio.onended = () => { $('playBtn').classList.remove('playing'); stopLyricLoop(); step(1); };
 audio.onerror = () => {
   $('playBtn').classList.remove('loading');
   if(!audio.src) return;
@@ -1615,12 +1709,75 @@ audio.ontimeupdate = () => {
 
 // 封面 <-> 歌词
 let lyricEls = [], lyricSeq = 0, lastLyricIndex = -1, lyricTouchAt = 0, lyricLoadedId = '';
+// 歌词景深聚焦（当前句最大最亮，上下邻句逐级缩小变淡）+ 当前句逐字点亮状态
+let lyricDepthIdx = -2, litEl = null, litChars = [], litN = 0, lyricRaf = 0;
+function clearLit(){
+  if(litChars.length){ for(const c of litChars) c.classList.remove('lit'); }
+  litChars = []; litN = 0; litEl = null;
+}
+function paintLyricDepth(cur){
+  if(cur === lyricDepthIdx) return;
+  lyricDepthIdx = cur;
+  for(let i = 0; i < lyricEls.length; i++){
+    const el = lyricEls[i];
+    const k = cur < 0 ? 9 : Math.abs(i - cur);
+    let o, s;
+    if(cur < 0){ o = .46; s = .93; }
+    else if(k === 0){ o = 1; s = 1.09; }
+    else if(k === 1){ o = .64; s = .985; }
+    else if(k === 2){ o = .46; s = .95; }
+    else { o = .32; s = .925; }
+    el.style.opacity = o;
+    el.style.transform = 'scale(' + s + ')';
+  }
+}
+function wrapChars(el){
+  if(el.__lc) return el.__lc;
+  const frag = document.createDocumentFragment(), arr = [];
+  for(const ch of Array.from(el.textContent || '')){
+    const sp = document.createElement('span');
+    sp.className = 'lc'; sp.textContent = ch;
+    frag.appendChild(sp); arr.push(sp);
+  }
+  el.textContent = ''; el.appendChild(frag); el.__lc = arr;
+  return arr;
+}
+function tickLyricLight(){
+  const i = lastLyricIndex, el = lyricEls[i];
+  if(i < 0 || !el || !lyricLines[i]){ if(litEl) clearLit(); return; }
+  if(litEl !== el){ clearLit(); litEl = el; litChars = wrapChars(el); }
+  const line = lyricLines[i], next = lyricLines[i + 1];
+  const dur = Math.max(0.4, (next ? next.t : line.t + 6) - line.t);
+  const p = Math.max(0, Math.min(1, ((audio.currentTime || 0) - line.t) / dur));
+  const n = p >= 1 ? litChars.length : Math.floor(p * litChars.length);
+  if(n === litN) return;
+  if(n > litN){ for(let k = litN; k < n; k++) litChars[k].classList.add('lit'); }
+  else { for(let k = n; k < litN; k++) litChars[k].classList.remove('lit'); }
+  litN = n;
+}
+function lyricLoopActive(){
+  return document.visibilityState !== 'hidden' && !!lyricLines.length && !audio.paused
+    && $('lyricView').style.display !== 'none' && $('page-home').classList.contains('on');
+}
+function lyricLoop(){
+  lyricRaf = 0;
+  if(!lyricLoopActive()) return;
+  tickLyricLight();
+  lyricRaf = requestAnimationFrame(lyricLoop);
+}
+function startLyricLoop(){
+  if(lyricRaf) return;
+  if(!lyricLoopActive()) return;
+  lyricRaf = requestAnimationFrame(lyricLoop);
+}
+function stopLyricLoop(){ if(lyricRaf){ cancelAnimationFrame(lyricRaf); lyricRaf = 0; } }
 function ensureLyric(id){
   if(!id || lyricLoadedId === id) return;
   lyricLoadedId = id;
   loadLyric(id);
 }
 function toggleLyric(show){
+  if(coverDragCancel) coverDragCancel();
   $('coverView').style.display = show ? 'none' : 'flex';
   $('lyricView').style.display = show ? 'flex' : 'none';
   if(show){
@@ -1630,33 +1787,179 @@ function toggleLyric(show){
     }
     const el = lyricEls[lastLyricIndex];
     if(el) lyricScrollTo(el, false);
-  }
+    tickLyricLight();
+    startLyricLoop();
+  } else stopLyricLoop();
 }
-// 封面触控：左→右滑上一首，右→左滑下一首；横向滑动优先，滑完不触发「点封面看歌词」
+// 封面触控：点按看歌词；横向拖动 = 跟手预览（当前封面随手指位移+倾斜，前/下一首从侧后探出），
+// 松手过阈值就从手指位置无缝接上三格滑轨切歌动画；没过阈值弹回原位；竖向手势不拦截。
+// 左→右 = 上一首，右→左 = 下一首。
 let coverSwipeLock = 0;
 (() => {
   const box = $('coverBox');
-  let pid = null, sx = 0, sy = 0, fired = false;
-  const end = (e, cancel) => {
-    if(pid === null || e.pointerId !== pid) return;
-    pid = null;
-    if(cancel || fired) return;
-    const dx = e.clientX - sx, dy = e.clientY - sy;
-    const ax = Math.abs(dx), ay = Math.abs(dy);
-    const th = Math.max(42, Math.min(72, box.clientWidth * 0.16));
-    if(ax >= th && ax > ay * 1.3){
-      fired = true;
-      coverSwipeLock = Date.now() + 420;
-      step(dx > 0 ? -1 : 1, { haptic:true });
+  const S = 0.5, GAP = 14;
+  let pid = null, sx = 0, sy = 0, mode = '', moved = false, dir = 0, targetIdx = -1, targetDir = 0;
+  let rect0 = null, W = 0, cx0 = 0, cy0 = 0;
+  let pe = null, raf = 0, pendX = 0, boxTimer = 0, backTimer = 0;
+  let curX = 0, curS = 1, curRot = 0, curP = 0, peekX = 0, peekS = 0.84, peekO = 0;
+
+  const killTimers = () => { clearTimeout(boxTimer); clearTimeout(backTimer); };
+  const stopRaf = () => { if(raf){ cancelAnimationFrame(raf); raf = 0; } };
+  const ensurePeek = () => {
+    if(!pe){
+      pe = document.createElement('img');
+      pe.id = 'coverPeek'; pe.alt = ''; pe.decoding = 'async';
+      box.parentNode.insertBefore(pe, box);
+    }
+    return pe;
+  };
+  const setPeekImg = () => {
+    if(!pe) return;
+    const s = targetIdx >= 0 ? queue[targetIdx] : null;
+    const url = s && s.cover ? imgUrl(String(s.cover).replace(/^http:\/\//, 'https://'), mainCoverSize()) : '';
+    if(url){ if(pe.dataset.src !== url){ pe.dataset.src = url; pe.src = url; } }
+    else { pe.removeAttribute('src'); pe.dataset.src = ''; }
+  };
+  const clearVisual = () => {
+    killTimers(); stopRaf();
+    box.classList.remove('swiping');
+    box.style.transition = '';
+    box.style.transform = '';
+    if(pe){ pe.style.transition = 'none'; pe.style.opacity = '0'; pe.style.transform = ''; pe.dataset.src = ''; }
+    curX = 0; curS = 1; curRot = 0; curP = 0; peekX = 0; peekS = 0.84; peekO = 0;
+  };
+  const springBack = () => {
+    // 没过阈值：当前封面带一点回弹滑回原位，探出的封面滑回侧后淡出
+    box.classList.remove('swiping');
+    box.style.transition = 'transform .56s var(--spring)';
+    box.style.transform = '';
+    if(pe){
+      pe.style.transition = 'transform .46s var(--spring-soft), opacity .26s var(--ease)';
+      pe.style.transform = `translate3d(${(dir * W * 0.2).toFixed(2)}px,0,0) scale(.84)`;
+      pe.style.opacity = '0';
+    }
+    killTimers();
+    backTimer = setTimeout(() => { if(pe){ pe.style.transition = 'none'; pe.dataset.src = ''; } }, 520);
+    boxTimer = setTimeout(() => { if(!box.classList.contains('swiping')) box.style.transition = ''; }, 600);
+  };
+  const paint = () => {
+    raf = 0;
+    if(mode !== 'h' || pid === null) return;
+    const raw = pendX;
+    if(!raw){
+      // 拖回起点：把跟手位移/倾斜/探出封面立即归零，别停在上一帧的位置
+      if(dir !== 0){
+        curX = 0; curP = 0; curS = 0.975; curRot = 0; peekO = 0;
+        box.classList.add('swiping');
+        box.style.transform = 'translate3d(0px,0,0) scale(0.975) rotate(0deg)';
+        if(pe) pe.style.opacity = '0';
+      }
+      return;
+    }
+    dir = raw < 0 ? 1 : -1;
+    const k = W * 0.24;
+    curX = Math.sign(raw) * Math.min(W * 0.36, Math.abs(raw) * 0.86);
+    curP = Math.min(1, Math.abs(curX) / k);
+    curS = 0.975 - 0.03 * curP;   // 从 :active 的 0.975 接起，不跳
+    curRot = Math.max(-2.4, Math.min(2.4, (curX / k) * 1.7));
+    peekX = W * 0.20 + W * 0.24 * curP;
+    peekS = 0.84 - 0.22 * curP;
+    peekO = Math.min(1, curP * 1.12);
+    if(dir !== targetDir){
+      targetDir = dir;
+      targetIdx = queue.length > 1 ? pickNextIndex(dir, qIndex) : -1;
+      if(targetIdx === qIndex) targetIdx = -1;
+      setPeekImg();
+    }
+    if(targetIdx < 0) peekO = 0;
+    box.classList.add('swiping');
+    box.style.transform = `translate3d(${curX.toFixed(2)}px,0,0) scale(${curS.toFixed(4)}) rotate(${curRot.toFixed(2)}deg)`;
+    if(pe){
+      if(peekO > 0){
+        pe.style.transform = `translate3d(${(dir * peekX).toFixed(2)}px,0,0) scale(${peekS.toFixed(4)})`;
+        pe.style.opacity = peekO.toFixed(3);
+      } else pe.style.opacity = '0';
     }
   };
+  const resetState = () => {
+    pid = null; mode = ''; moved = false; dir = 0; targetDir = 0; targetIdx = -1;
+  };
+  const end = (e, cancel) => {
+    if(pid === null || e.pointerId !== pid) return;
+    const raw = (e.clientX ?? (sx + pendX)) - sx;
+    const th = Math.max(42, Math.min(72, (W || box.clientWidth || 292) * 0.16));
+    const horizontal = mode === 'h';
+    const accepted = !cancel && horizontal && dir !== 0 && Math.abs(raw) >= th && targetIdx >= 0;
+    stopRaf();
+    if(accepted){
+      // 跟手状态快照 → 交给 SWITCH：舞台里的当前封面从手指停下的位置/缩放继续缩到 0.5x，
+      // 目标封面从探出的位置/缩放继续淡入，收缩阶段结束后完全并入原来的三格关键帧
+      const D = W * S + GAP, off0 = D + W * 0.09;
+      const d = dir;
+      const drag = { curX, curS, rot: curRot, tgtDx: d * peekX - d * off0, tgtDs: peekS - 0.46, tgtO: peekO };
+      const tIdx = targetIdx;
+      mode = ''; pid = null;
+      clearVisual();
+      coverSwipeLock = Date.now() + 420;
+      step(d, { haptic:true, targetIdx:tIdx, drag });
+      resetState();
+      return;
+    }
+    if(horizontal){
+      springBack();
+      if(moved) coverSwipeLock = Date.now() + 300;
+    }
+    resetState();
+  };
   box.addEventListener('pointerdown', e => {
-    if(pid !== null || (e.pointerType === 'mouse' && e.button !== 0) || (e.pointerType === 'touch' && !e.isPrimary)) return;
-    pid = e.pointerId; sx = e.clientX; sy = e.clientY; fired = false;
+    if(pid !== null) return;
+    if(SWITCH && SWITCH.running && SWITCH.running()) return;
+    if((e.pointerType === 'mouse' && e.button !== 0) || (e.pointerType === 'touch' && !e.isPrimary)) return;
+    const r = box.getBoundingClientRect();
+    if(!r.width) return;
+    pid = e.pointerId; sx = e.clientX; sy = e.clientY; mode = ''; moved = false; pendX = 0;
+    dir = 0; targetDir = 0; targetIdx = -1;
+    rect0 = r; W = r.width; cx0 = r.left + r.width / 2; cy0 = r.top + r.height / 2;
     try { box.setPointerCapture(e.pointerId); } catch {}
+  });
+  box.addEventListener('pointermove', e => {
+    if(pid === null || e.pointerId !== pid) return;
+    const rawDx = e.clientX - sx, rawDy = e.clientY - sy;
+    if(!mode){
+      const ax = Math.abs(rawDx), ay = Math.abs(rawDy);
+      if(ax < 5 && ay < 5) return;
+      if(ax > ay * 1.2){
+        if(queue.length < 2 || (SWITCH && SWITCH.running && SWITCH.running())){ mode = 'v'; pendX = rawDx; return; }
+        mode = 'h'; moved = true;
+        killTimers();
+        box.classList.add('swiping');
+        box.style.transition = 'none';
+        const el = ensurePeek();
+        el.style.left = (cx0 - W / 2) + 'px';
+        el.style.top = (cy0 - W / 2) + 'px';
+        el.style.width = W + 'px';
+        el.style.height = W + 'px';
+        el.style.transition = 'none';
+        el.style.opacity = '0';
+      } else { mode = 'v'; pendX = rawDx; return; }
+    }
+    pendX = rawDx;
+    if(Math.abs(rawDx) > 8) moved = true;
+    if(mode === 'h' && !raf) raf = requestAnimationFrame(paint);
   });
   box.addEventListener('pointerup', e => end(e, false));
   box.addEventListener('pointercancel', e => end(e, true));
+  coverDragCancel = (instant) => {
+    // 其他入口触发切歌动画/切页时，静默收掉正在拖的封面（不触发切歌）
+    if(pid === null) return;
+    const hadPeek = pe && parseFloat(pe.style.opacity || '0') > 0;
+    // 切歌动画接管时立即归零（不留探出封面在舞台背后淡出），其他场景仍平滑弹回
+    if(instant) clearVisual();
+    else if(mode === 'h' || hadPeek) springBack();
+    else clearVisual();
+    coverSwipeLock = Date.now() + 250;
+    resetState();
+  };
 })();
 $('coverBox').onclick = () => {
   if(Date.now() < coverSwipeLock){ coverSwipeLock = 0; return; }
@@ -1665,6 +1968,7 @@ $('coverBox').onclick = () => {
 $('miniCover').onclick = () => { haptic(6); toggleLyric(false); };
 
 function renderLyric(raw){
+  stopLyricLoop(); clearLit(); lyricDepthIdx = -2;
   lyricLines = [];
   for(const line of String(raw || '').split('\n')){
     const m = line.match(/\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
@@ -1674,10 +1978,13 @@ function renderLyric(raw){
     ? lyricLines.map(l=>`<p>${esc(l.text)}</p>`).join('')
     : '<p>暂无歌词</p>';
   lyricEls = [...$('lyrics').children];
+  paintLyricDepth(-1);
   if(lyricLines.length) syncLyric(audio.currentTime);
+  startLyricLoop();
 }
 async function loadLyric(id){
   const seq = ++lyricSeq;
+  stopLyricLoop(); clearLit(); lyricDepthIdx = -2;
   lyricLines = []; lyricEls = []; lastLyricIndex = -1;
   const cached = memGet('ly:' + id, 24*3600*1000);
   if(cached !== null){ renderLyric(cached); return; }
@@ -1701,12 +2008,19 @@ function syncLyric(t){
     const mid = (lo + hi) >> 1;
     if(lyricLines[mid].t <= t){ idx = mid; lo = mid + 1; } else hi = mid - 1;
   }
-  if(idx === lastLyricIndex) return;
+  if(idx === lastLyricIndex){
+    // 位置没变也兜住“拖回第一句之前”（seekTo 会把 lastLyricIndex 置 -1）：清掉上一句残留的景深与逐字
+    if(idx < 0){ paintLyricDepth(-1); clearLit(); }
+    return;
+  }
   if(lastLyricIndex >= 0) lyricEls[lastLyricIndex]?.classList.remove('on');
   lastLyricIndex = idx;
+  paintLyricDepth(idx);
+  clearLit();
   const el = lyricEls[idx];
   if(idx < 0 || !el) return;
   el.classList.add('on');
+  tickLyricLight(); // 立即包裹当前句并点亮到当前进度（双击跳句/拖进度条同步跟上）
   if($('lyricView').offsetParent !== null && Date.now() - lyricTouchAt > 2500) lyricScrollTo(el, true);
 }
 $('lyrics').addEventListener('touchstart', () => { lyricTouchAt = Date.now(); }, {passive:true});
@@ -1718,6 +2032,7 @@ function jumpToLyric(i){
   if(!line || !(audio.duration || 0)) return;
   lyricTouchAt = 0; // 允许歌词自动滚到这一句
   seekTo(line.t);
+  startLyricLoop();
   const el = lyricEls[i];
   if(el){
     el.classList.remove('seek'); void el.offsetWidth; el.classList.add('seek');
@@ -1957,8 +2272,12 @@ async function loadHot(){
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState === 'hidden'){
     if(typeof SWITCH !== 'undefined' && SWITCH && SWITCH.onHide) SWITCH.onHide();
+    stopLyricLoop();
+    if(coverDragCancel) coverDragCancel();
+    if(cancelPlayDrag) cancelPlayDrag(false);
     return;
   }
+  startLyricLoop();
   if($('page-search').classList.contains('on') && hotRendered && !searchQ) loadHot();
 });
 let searchTimer = null;
