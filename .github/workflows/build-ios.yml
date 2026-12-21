@@ -1,113 +1,121 @@
-name: Build iOS IPA (Unsigned)
+name: Build iOS App
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "ios 版本号（留空用 package.json）"
+        required: false
+        type: string
+      release:
+        description: "发布未签名 ipa 到 Releases（ios-v版本号标签）"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
-  workflow_dispatch:
+    paths:
+      - ".github/workflows/build-ios.yml"
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-26
-    permissions:
-      contents: write
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - name: Sync version to native projects
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - name: Install CocoaPods and XcodeGen
         run: |
-          node -e "
-          const fs=require('fs');
-          const v=require('./package.json').version;
-          const p=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
-          p.version=v; if(p.packages&&p.packages[''])p.packages[''].version=v;
-          fs.writeFileSync('package-lock.json',JSON.stringify(p,null,2)+'\n');
-          let h=fs.readFileSync('index.html','utf8');
-          h=h.replace(/const APP_VERSION = '[^']*'/, \"const APP_VERSION = '\" + v + \"'\");
-          fs.writeFileSync('index.html',h);
-          console.log('synced version',v);
-          "
-          sed -i '' "s/MARKETING_VERSION = [^;]*/MARKETING_VERSION = $(node -p \"require('./package.json').version\")/g" ios/App/App.xcodeproj/project.pbxproj
-          sed -i '' "s/CURRENT_PROJECT_VERSION = [^;]*/CURRENT_PROJECT_VERSION = ${{ github.run_number }}/g" ios/App/App.xcodeproj/project.pbxproj
-      - name: Install dependencies
-        run: npm install
-      - name: Sync Capacitor
-        run: npx cap sync ios
-      - name: Fix deployment target
+          brew install cocoapods xcodegen
+          xcodebuild -version
+      - name: Restore app icon
         run: |
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 15.0/IPHONEOS_DEPLOYMENT_TARGET = 16.0/g' ios/App/App.xcodeproj/project.pbxproj
-          sed -i '' "s/platform :ios, '15.0'/platform :ios, '16.0'/g" ios/App/Podfile
-      - name: Install CocoaPods
-        run: cd ios/App && pod install
-      - name: Remove alpha from app icon
+          # macOS 自带 base64 不支持 -d（GNU 写法，会以退出码 64 失败），用 python3 解码
+          python3 - <<'PY'
+          import base64, pathlib
+          src = pathlib.Path('src-tauri/icon.png.b64').read_bytes()
+          data = base64.b64decode(src)
+          assert data[:8] == b'\x89PNG\r\n\x1a\n', 'icon.png.b64 不是有效 PNG base64'
+          pathlib.Path('src-tauri/icon.png').write_bytes(data)
+          print('restored icon.png', len(data), 'bytes')
+          PY
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@^2
+      - name: Stamp platform version
         run: |
-          python3 -c "
-          import struct, zlib
-          path='ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png'
-          with open(path,'rb') as f: data=f.read()
-          assert data[:8]==b'\x89PNG\r\n\x1a\n', 'not PNG'
-          pos=8; chunks=[]; ihdr=None; idat=b''
-          while pos<len(data):
-              length=struct.unpack('>I',data[pos:pos+4])[0]
-              ctype=data[pos+4:pos+8]
-              cdata=data[pos+8:pos+8+length]
-              if ctype==b'IHDR': ihdr=cdata
-              elif ctype==b'IDAT': idat+=cdata
-              pos+=12+length
-          w,h,bd,ct=struct.unpack('>IIBB',ihdr[:10])
-          print('icon',w,h,'bitdepth',bd,'colortype',ct)
-          if ct==6:
-              raw=zlib.decompress(idat)
-              bpp=4; stride=w*bpp+1; out=bytearray()
-              for y in range(h):
-                  filt=raw[y*stride]
-                  row=bytearray(raw[y*stride+1:(y+1)*stride])
-                  prev=raw[(y-1)*stride+1:y*stride] if y>0 else bytes(w*bpp)
-                  for x in range(len(row)):
-                      a=row[x-bpp] if x>=bpp else 0
-                      b=prev[x]
-                      c=prev[x-bpp] if x>=bpp else 0
-                      if filt==1: row[x]=(row[x]+a)&0xff
-                      elif filt==2: row[x]=(row[x]+b)&0xff
-                      elif filt==3: row[x]=(row[x]+(a+b)//2)&0xff
-                      elif filt==4:
-                          p=a+b-c; pa,pb,pc=abs(p-a),abs(p-b),abs(p-c)
-                          pr=a if (pa<=pb and pa<=pc) else (b if pb<=pc else c)
-                          row[x]=(row[x]+pr)&0xff
-                  rgb=bytearray()
-                  for x in range(w):
-                      r,g,bl,al=row[x*4:x*4+4]
-                      rgb+=bytes([(r*al+255*(255-al))//255,(g*al+255*(255-al))//255,(bl*al+255*(255-al))//255])
-                  out.append(0); out+=rgb
-              def chunk(t,d):
-                  return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
-              new_ihdr=struct.pack('>IIBBBBB',w,h,8,2,0,0,0)
-              png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',new_ihdr)+chunk(b'IDAT',zlib.compress(bytes(out),9))+chunk(b'IEND',b'')
-              with open(path,'wb') as f: f.write(png)
-              print('alpha removed, size',len(png))
-          else:
-              print('no alpha, skip')
-          "
-      - name: Build IPA (unsigned)
+          VERSION="${{ inputs.version }}"
+          [ -z "$VERSION" ] && VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node - "$VERSION" <<'NODE'
+          const fs = require('fs');
+          const v = process.argv[2];
+          let h = fs.readFileSync('public/index.html', 'utf8');
+          h = h.replace(/const APP_VERSION = '[^']*'/, "const APP_VERSION = '" + v + "'");
+          fs.writeFileSync('public/index.html', h);
+          const p = 'src-tauri/tauri.conf.json';
+          const c = JSON.parse(fs.readFileSync(p, 'utf8'));
+          c.version = v;
+          fs.writeFileSync(p, JSON.stringify(c, null, 2) + '\n');
+          console.log('stamped version', v);
+          NODE
+      - name: Init iOS project
         run: |
-          cd ios/App
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-          mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
-          zip -r ../../MT-MUSIC-iOS.ipa Payload
-      - name: Upload IPA
+          tauri ios init --ci
+          tauri icon src-tauri/icon.png --ios-color '#141014'
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          if tauri ios build --help | grep -q -- '--no-sign'; then
+            tauri ios build --no-sign --target aarch64
+          else
+            PROJ=$(find src-tauri/gen/apple -maxdepth 1 -name '*.xcodeproj' | head -1)
+            echo "project: $PROJ"
+            SCHEME=$(xcodebuild -list -json -project "$PROJ" | python3 -c 'import sys,json; print(json.load(sys.stdin)["project"]["schemes"][0])')
+            echo "scheme: $SCHEME"
+            xcodebuild archive \
+              -project "$PROJ" -scheme "$SCHEME" -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' \
+              -archivePath "$PWD/src-tauri/gen/apple/build/MTMusic.xcarchive" \
+              CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO CODE_SIGN_ENTITLEMENTS=""
+          fi
+      - name: Package IPA
+        run: |
+          IPA=$(find src-tauri/gen/apple -name '*.ipa' | head -1)
+          echo "ipa: $IPA"
+          if [ -z "$IPA" ]; then
+            # 退出码兜底：先找 Release-iphoneos 产物，再放宽到任意 .app
+            APP=$(find src-tauri/gen/apple -type d -name '*.app' -path '*Release-iphoneos*' | head -1)
+            [ -z "$APP" ] && APP=$(find src-tauri/gen/apple -type d -name '*.app' | head -1)
+            echo "app: $APP"
+            if [ -z "$APP" ]; then echo "没有找到 ipa 或 .app 产物"; find src-tauri/gen/apple -maxdepth 4 -type d | head -40; exit 1; fi
+            rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+            zip -qry "MT-Music-$VERSION-unsigned.ipa" Payload
+          else
+            cp "$IPA" "MT-Music-$VERSION-unsigned.ipa"
+          fi
+          ls -lh "MT-Music-$VERSION-unsigned.ipa"
+          unzip -l "MT-Music-$VERSION-unsigned.ipa" | head -20
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MT-MUSIC-iOS
-          path: MT-MUSIC-iOS.ipa
-      - name: Get version
-        id: version
-        run: echo "version=$(node -p \"require('./package.json').version\")" >> $GITHUB_OUTPUT
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}-ios
-          name: MT-MUSIC iOS v${{ steps.version.outputs.version }}
-          files: MT-MUSIC-iOS.ipa
-          fail_on_unmatched_files: false
+          name: MT-Music-iOS
+          path: MT-Music-*-unsigned.ipa
+          if-no-files-found: error
+      - name: Publish release
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="MT Music iOS v$VERSION 未签名 ipa，需用 Sideloadly / AltStore / LiveContainer 等工具侧载安装（免费 Apple ID 签名 7 天有效）。"
+          if gh release view "ios-v$VERSION" >/dev/null 2>&1; then
+            gh release upload "ios-v$VERSION" "MT-Music-$VERSION-unsigned.ipa" --clobber
+          else
+            gh release create "ios-v$VERSION" "MT-Music-$VERSION-unsigned.ipa" --title "MT Music iOS v$VERSION" --notes "$NOTES"
+          fi
