@@ -455,9 +455,9 @@ html.ios .dock::after,html.ios .tabs::after,html.ios .iconbtn::after,html.ios .s
       <div class="mrow" id="aboutRow"><div class="t"><b>关于</b><span>MT Music · By：hlll</span></div><div class="arr">›</div></div>
       <div id="aboutBox" style="display:none">
         MT Music<br>作者：hlll<br>自研音乐播放器，玻璃封面页，点封面看歌词。<br>
-        仓库：github.com/ggl3322/MT-MUSIC<br>版本：0.1.8
+        仓库：github.com/ggl3322/MT-MUSIC<br>版本：0.2.0
       </div>
-      <div class="mrow" id="updateRow"><div class="t"><b>检查更新</b><span id="updateState">当前版本 0.1.8</span></div><div class="arr">›</div></div>
+      <div class="mrow" id="updateRow"><div class="t"><b>检查更新</b><span id="updateState">当前版本 0.2.0</span></div><div class="arr">›</div></div>
       <div class="mrow" id="loginRow"><div class="t"><b id="loginBtnText">扫码登录</b><span>用网易云 App 扫一扫，同步我喜欢的音乐和歌单</span></div><div class="arr">›</div></div>
     </div>
     <div id="qrBox" style="display:none;text-align:center;margin-top:28px">
@@ -701,7 +701,7 @@ async function keepAlive(){
   }
 }
 keepAlive();
-const APP_VERSION = '0.1.8';
+const APP_VERSION = '0.2.0';
 // 应用内更新检查：各端只看各端新仓库（旧统一仓库 MT-MUSIC 与旧 v* 标签不再使用）
 const UPDATE_REPOS = { android: 'ggl3322/MT-MUSIC-Android', ios: 'ggl3322/MT-MUSIC-iOS', windows: 'ggl3322/MT-MUSIC-Windows' };
 // 下载线路：国内加速优先；GitHub 原站放最后。下载交给系统浏览器，App 内不再跳 GitHub 错误页
@@ -942,7 +942,7 @@ $('searchBtn').onclick = () => { showPage('search'); loadHot(); setTimeout(()=>$
 $('searchCancel').onclick = () => showPage('home');
 $('listBack').onclick = () => showPage('mine');
 
-// 背景 = 当前封面 800px 图源 + CSS 居中模糊（0.1.8 真机认可；不用 canvas filter，iOS WebKit 不支持）
+// 背景 = 当前封面 800px 图源 + CSS 居中模糊（0.2.0 真机认可；不用 canvas filter，iOS WebKit 不支持）
 // 两层叠放：#bg 永远放已落位的当前背景，#bg2 只做交叉淡入（新图淡入并轻微放大落位）
 const bgEl = $('bg'), bgEl2 = $('bg2');
 let bgSeq = 0, lastBgCover = '', bgAnim = null;
