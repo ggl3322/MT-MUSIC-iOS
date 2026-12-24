@@ -69,6 +69,107 @@ jobs:
         run: |
           tauri ios init --ci
           tauri icon src-tauri/icon.png --ios-color '#141014'
+      - name: Patch iOS audio session (background + silent switch)
+        run: |
+          # Tauri 生成的 App 默认不设 AVAudioSession：静音键会无声、退后台/锁屏会被系统挂起。
+          # 进 App 前设成 playback，并在 Info.plist 声明 UIBackgroundModes audio（app 内后台播放）。
+          # iOS 17+ 前端另设 navigator.audioSession.type='playback'（设 categoryOverride 防 WebKit 改回 ambient），原生层兼容 iOS 15/16。
+          python3 - <<'PYPATCH'
+          import pathlib, re
+
+          root = pathlib.Path('src-tauri/gen/apple')
+
+          # 1) main.mm：注入 AVAudioSession playback + setActive:YES（在 ffi::start_app() 前）
+          mains = list(root.glob('Sources/*/main.mm'))
+          if not mains:
+              mains = list(root.rglob('main.mm'))
+          assert mains, 'main.mm not found under src-tauri/gen/apple'
+          p = mains[0]
+          s = p.read_text(encoding='utf-8')
+          if 'AVAudioSessionCategoryPlayback' not in s:
+              imp = '#import <AVFoundation/AVFoundation.h>'
+              if imp not in s:
+                  if '#include "bindings/bindings.h"' in s:
+                      s = s.replace('#include "bindings/bindings.h"',
+                                    '#include "bindings/bindings.h"\n' + imp, 1)
+                  elif '#include' in s:
+                      lines = s.splitlines()
+                      idx = max(i for i, l in enumerate(lines) if l.lstrip().startswith('#include'))
+                      lines.insert(idx + 1, imp)
+                      s = '\n'.join(lines) + ('\n' if s.endswith('\n') else '')
+                  else:
+                      s = imp + '\n' + s
+                  assert imp in s, 'failed to inject AVFoundation import'
+              assert 'ffi::start_app();' in s, 'ffi::start_app() not found in main.mm'
+              inject = (
+                  '@autoreleasepool {\n'
+                  '        NSError *err = nil;\n'
+                  '        AVAudioSession *session = [AVAudioSession sharedInstance];\n'
+                  '        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:&err];\n'
+                  '        if (err) NSLog(@"[MTMusic] AVAudioSession category error: %@", err);\n'
+                  '        [session setActive:YES error:&err];\n'
+                  '        if (err) NSLog(@"[MTMusic] AVAudioSession active error: %@", err);\n'
+                  '    }\n'
+                  '    ffi::start_app();'
+              )
+              s = s.replace('ffi::start_app();', inject, 1)
+              p.write_text(s, encoding='utf-8')
+              print('patched main.mm:', p)
+          s_check = p.read_text(encoding='utf-8')
+          assert '#import <AVFoundation/AVFoundation.h>' in s_check, 'AVFoundation import missing in main.mm'
+          assert 'AVAudioSessionCategoryPlayback' in s_check, 'AVAudioSessionCategoryPlayback missing in main.mm'
+          assert 'ffi::start_app();' in s_check, 'ffi::start_app() missing after patch'
+
+          # 2) project.yml：链接 AVFoundation，并确保 info.properties 带 UIBackgroundModes
+          yml = root / 'project.yml'
+          y = yml.read_text(encoding='utf-8')
+          if 'AVFoundation.framework' not in y:
+              y, n = re.subn(r'(\n([ \t]*)- sdk: CoreGraphics\.framework)',
+                             r'\n\2- sdk: AVFoundation.framework\1', y, count=1)
+              if n == 0:
+                  # CoreGraphics 锚点不存在时兜底插到任意一个 system sdk 依赖后，仍保证在 dependencies 的 sdk 列表内
+                  y, n = re.subn(r'(\n([ \t]*)- sdk: [^\n]+)',
+                                 r'\n\2- sdk: AVFoundation.framework\1', y, count=1)
+              assert n == 1, 'failed to insert AVFoundation.framework into project.yml dependencies'
+          assert 'AVFoundation.framework' in y, 'AVFoundation.framework missing in project.yml'
+          if 'UIBackgroundModes' not in y:
+              m = re.search(r'\n([ \t]*)properties:[ \t]*\n', y)
+              assert m, 'info properties block not found in project.yml'
+              child = m.group(1) + '  '
+              item = child + '  '
+              block = child + 'UIBackgroundModes:\n' + item + '- audio\n'
+              pos = m.end()
+              y = y[:pos] + block + y[pos:]
+          assert 'UIBackgroundModes' in y and '- audio' in y, 'UIBackgroundModes audio missing in project.yml'
+          yml.write_text(y, encoding='utf-8')
+          PYPATCH
+          (cd src-tauri/gen/apple && xcodegen generate)
+          python3 - <<'PYVERIFY'
+          import pathlib, plistlib
+          root = pathlib.Path('src-tauri/gen/apple')
+          plists = list(root.glob('*_iOS/Info.plist'))
+          if not plists:
+              plists = [p for p in root.rglob('Info.plist')
+                        if 'build' not in p.parts and 'Pods' not in p.parts and 'Externals' not in p.parts]
+          assert plists, 'generated Info.plist not found'
+          p = plists[0]
+          d = plistlib.loads(p.read_bytes())
+          modes = list(d.get('UIBackgroundModes') or [])
+          if 'audio' not in modes:
+              modes.append('audio')
+              d['UIBackgroundModes'] = modes
+              p.write_bytes(plistlib.dumps(d, fmt=plistlib.FMT_XML))
+              print('added UIBackgroundModes to', p)
+          d_disk = plistlib.loads(p.read_bytes())
+          assert 'audio' in (d_disk.get('UIBackgroundModes') or []), 'UIBackgroundModes audio missing on disk'
+          print('UIBackgroundModes =', d_disk.get('UIBackgroundModes'))
+          # 链接前置断言：生成的 Xcode 工程必须已链接 AVFoundation，避免编译完 Rust 后才在链接阶段失败
+          pbx = list(root.glob('*.xcodeproj/project.pbxproj'))
+          assert pbx, 'project.pbxproj not found after xcodegen'
+          ptxt = pbx[0].read_text(encoding='utf-8', errors='replace')
+          assert 'AVFoundation.framework' in ptxt, 'AVFoundation.framework not linked in generated project.pbxproj'
+          print('project.pbxproj AVFoundation link verified:', pbx[0])
+          PYVERIFY
       - name: Build unsigned IPA
         run: |
           set -o pipefail
